@@ -6,6 +6,8 @@ import {
   listExpenses,
   addReceipt,
   addExpense,
+  updateReceipt,
+  updateExpense,
   deleteReceipt,
   deleteExpense,
   resetReceipts,
@@ -22,6 +24,7 @@ import SummaryCards from "@/components/SummaryCards";
 import EntrySection from "@/components/EntrySection";
 import OpeningBalanceModal from "@/components/OpeningBalanceModal";
 import LegacyMigrationBanner from "@/components/LegacyMigrationBanner";
+import AuthHeaderControl from "@/components/AuthHeaderControl";
 
 const EMPTY_TOTALS: Totals = {
   tonDauKy: 0,
@@ -78,6 +81,14 @@ export default function DashboardPage() {
     await addExpense(data);
     await reloadAll();
   };
+  const onUpdateReceipt = async (id: string, data: EntryInput) => {
+    await updateReceipt(id, data);
+    await reloadAll();
+  };
+  const onUpdateExpense = async (id: string, data: EntryInput) => {
+    await updateExpense(id, data);
+    await reloadAll();
+  };
   const onDeleteReceipt = async (id: string) => {
     await deleteReceipt(id);
     await reloadAll();
@@ -128,17 +139,20 @@ export default function DashboardPage() {
               </p>
             </div>
           </div>
-          <Link
-            href="/bao-cao"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/25"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <path d="M14 2v6h6" />
-              <path d="M9 15h6M9 11h6" />
-            </svg>
-            Xem báo cáo
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/bao-cao"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/25"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <path d="M14 2v6h6" />
+                <path d="M9 15h6M9 11h6" />
+              </svg>
+              Xem báo cáo
+            </Link>
+            <AuthHeaderControl />
+          </div>
         </div>
       </header>
 
@@ -159,6 +173,7 @@ export default function DashboardPage() {
             kind="thu"
             entries={receipts}
             onAdd={onAddReceipt}
+            onUpdate={onUpdateReceipt}
             onDelete={onDeleteReceipt}
             onReset={onResetReceipts}
           />
@@ -166,6 +181,7 @@ export default function DashboardPage() {
             kind="chi"
             entries={expenses}
             onAdd={onAddExpense}
+            onUpdate={onUpdateExpense}
             onDelete={onDeleteExpense}
             onReset={onResetExpenses}
           />
@@ -181,7 +197,8 @@ export default function DashboardPage() {
         />
 
         <p className="pt-2 text-center text-xs text-gray-400">
-          Dữ liệu phiếu thu/chi được lưu trên Supabase · Không cần đăng nhập
+          Dữ liệu phiếu thu/chi được lưu trên Supabase · Ai cũng xem được ·
+          Cần đăng nhập để chỉnh sửa
         </p>
       </main>
     </div>

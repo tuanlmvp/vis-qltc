@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Entry, EntryInput } from "@/lib/store";
 import { formatVND, formatDate } from "@/lib/format";
+import { useAuth } from "./AuthProvider";
 import EntryModal from "./EntryModal";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -24,6 +25,7 @@ interface EntrySectionProps {
   kind: Kind;
   entries: Entry[];
   onAdd: (data: EntryInput) => Promise<void>;
+  onUpdate: (id: string, data: EntryInput) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onReset: () => Promise<void>;
 }
@@ -67,13 +69,18 @@ export default function EntrySection({
   kind,
   entries,
   onAdd,
+  onUpdate,
   onDelete,
   onReset,
 }: EntrySectionProps) {
   const cfg = CONFIG[kind];
+  const { isLoggedIn } = useAuth();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+
+  const [editTarget, setEditTarget] = useState<Entry | null>(null);
+  const [updating, setUpdating] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<Entry | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -127,6 +134,19 @@ export default function EntrySection({
     }
   }
 
+  async function handleUpdate(data: EntryInput) {
+    if (!editTarget) return;
+    setUpdating(true);
+    try {
+      await onUpdate(editTarget.id, data);
+      setEditTarget(null);
+    } catch {
+      // Đã có toast báo lỗi; giữ modal mở để thử lại.
+    } finally {
+      setUpdating(false);
+    }
+  }
+
   async function handleDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -170,10 +190,17 @@ export default function EntrySection({
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!isLoggedIn && (
+            <span className="text-xs italic text-gray-400">
+              Đăng nhập để chỉnh sửa
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-soft transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${cfg.addButton}`}
+            disabled={!isLoggedIn}
+            title={!isLoggedIn ? "Đăng nhập để chỉnh sửa" : undefined}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-soft transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 ${cfg.addButton}`}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
               <path d="M12 5v14M5 12h14" />
@@ -183,7 +210,8 @@ export default function EntrySection({
           <button
             type="button"
             onClick={() => setResetOpen(true)}
-            disabled={entries.length === 0}
+            disabled={!isLoggedIn || entries.length === 0}
+            title={!isLoggedIn ? "Đăng nhập để chỉnh sửa" : undefined}
             className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-semibold text-gray-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-gray-300 disabled:hover:bg-white disabled:hover:text-gray-600"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -236,7 +264,7 @@ export default function EntrySection({
               <th className="px-5 py-3 font-semibold">Nội dung</th>
               <th className="px-5 py-3 font-semibold">Loại</th>
               <th className="px-5 py-3 text-right font-semibold">Số tiền</th>
-              <th className="w-14 px-5 py-3 text-right font-semibold">
+              <th className="w-20 px-5 py-3 text-right font-semibold">
                 <span className="sr-only">Thao tác</span>
               </th>
             </tr>
@@ -303,19 +331,34 @@ export default function EntrySection({
                     {formatVND(e.amount)}
                   </td>
                   <td className="px-5 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(e)}
-                      aria-label="Xoá phiếu"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition hover:bg-red-50 hover:text-red-600"
-                    >
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M3 6h18" />
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-                        <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                        <path d="M10 11v6M14 11v6" />
-                      </svg>
-                    </button>
+                    {isLoggedIn && (
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditTarget(e)}
+                          aria-label="Sửa phiếu"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition hover:bg-brand-light hover:text-brand-primary"
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M12 20h9" />
+                            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(e)}
+                          aria-label="Xoá phiếu"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition hover:bg-red-50 hover:text-red-600"
+                        >
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 6h18" />
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            <path d="M10 11v6M14 11v6" />
+                          </svg>
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))
@@ -380,13 +423,19 @@ export default function EntrySection({
         </div>
       )}
 
-      {/* Modal thêm phiếu */}
+      {/* Modal thêm/sửa phiếu — 1 instance dùng chung cho cả 2 chế độ */}
       <EntryModal
-        open={modalOpen}
+        open={modalOpen || editTarget !== null}
         kind={kind}
-        loading={adding}
-        onSubmit={handleAdd}
-        onClose={() => !adding && setModalOpen(false)}
+        mode={editTarget ? "edit" : "add"}
+        initialData={editTarget}
+        loading={editTarget ? updating : adding}
+        onSubmit={editTarget ? handleUpdate : handleAdd}
+        onClose={() => {
+          if (adding || updating) return;
+          setModalOpen(false);
+          setEditTarget(null);
+        }}
       />
 
       {/* Xác nhận xoá 1 phiếu */}

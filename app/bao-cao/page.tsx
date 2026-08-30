@@ -15,6 +15,7 @@ import {
 import { exportReportToExcel } from "@/lib/exportExcel";
 import ReportPreview from "@/components/ReportPreview";
 import ReportSettingsPanel from "@/components/ReportSettingsPanel";
+import AuthHeaderControl from "@/components/AuthHeaderControl";
 
 const DEFAULT_SETTINGS: ReportSettings = {
   nguoiLapBang: "",
@@ -148,15 +149,18 @@ export default function ReportPage() {
               Xem, in và xuất báo cáo theo kỳ
             </p>
           </div>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-white/25"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-            Quay lại Dashboard
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-white/25"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+              Quay lại Dashboard
+            </Link>
+            <AuthHeaderControl />
+          </div>
         </div>
       </header>
 

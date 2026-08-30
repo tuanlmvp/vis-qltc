@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import ToastHost from "@/components/ToastHost";
+import { AuthProvider } from "@/components/AuthProvider";
 
 export const metadata: Metadata = {
   title: "Quản lý Quỹ Trường",
@@ -23,7 +24,7 @@ export default function RootLayout({
           Supabase), khiến toast đầu tiên bị bỏ lỡ vì listener chưa kịp gắn.
         */}
         <ToastHost />
-        {children}
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

@@ -2,6 +2,7 @@
 
 import type { Totals } from "@/lib/store";
 import { formatVND } from "@/lib/format";
+import { useAuth } from "./AuthProvider";
 
 interface SummaryCardsProps {
   totals: Totals;
@@ -16,6 +17,8 @@ export default function SummaryCards({
   loading,
   onEditOpening,
 }: SummaryCardsProps) {
+  const { isLoggedIn } = useAuth();
+
   return (
     <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {/* Tồn đầu kỳ */}
@@ -27,24 +30,39 @@ export default function SummaryCards({
         labelClassName="text-brand-primary"
         valueClassName="text-brand-primary"
         icon={
-          <button
-            type="button"
-            onClick={onEditOpening}
-            aria-label="Nhập tồn đầu kỳ"
-            title="Nhập / sửa tồn đầu kỳ"
-            className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-light text-brand-primary transition hover:bg-brand-primary hover:text-white"
-          >
-            <PencilIcon />
-          </button>
+          isLoggedIn ? (
+            <button
+              type="button"
+              onClick={onEditOpening}
+              aria-label="Nhập tồn đầu kỳ"
+              title="Nhập / sửa tồn đầu kỳ"
+              className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-light text-brand-primary transition hover:bg-brand-primary hover:text-white"
+            >
+              <PencilIcon />
+            </button>
+          ) : (
+            <div
+              className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-light text-gray-300"
+              title="Đăng nhập để chỉnh sửa"
+            >
+              <PencilIcon />
+            </div>
+          )
         }
         footer={
-          <button
-            type="button"
-            onClick={onEditOpening}
-            className="mt-1 text-xs font-semibold text-brand-purple underline-offset-2 hover:underline"
-          >
-            {totals.tonDauKy ? "Sửa tồn đầu kỳ" : "Nhập tồn đầu kỳ"}
-          </button>
+          isLoggedIn ? (
+            <button
+              type="button"
+              onClick={onEditOpening}
+              className="mt-1 text-xs font-semibold text-brand-purple underline-offset-2 hover:underline"
+            >
+              {totals.tonDauKy ? "Sửa tồn đầu kỳ" : "Nhập tồn đầu kỳ"}
+            </button>
+          ) : (
+            <p className="mt-1 text-xs italic text-gray-400">
+              Đăng nhập để chỉnh sửa
+            </p>
+          )
         }
       />
 

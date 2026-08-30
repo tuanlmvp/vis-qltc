@@ -5,10 +5,15 @@ import type { EntryInput } from "@/lib/store";
 import { today } from "@/lib/format";
 
 type Kind = "thu" | "chi";
+type Mode = "add" | "edit";
 
 interface EntryModalProps {
   open: boolean;
   kind: Kind;
+  /** "add" (mặc định) = thêm phiếu mới; "edit" = sửa phiếu có sẵn. */
+  mode?: Mode;
+  /** Giá trị điền sẵn khi mode="edit". */
+  initialData?: EntryInput | null;
   loading?: boolean;
   onSubmit: (data: EntryInput) => void;
   onClose: () => void;
@@ -16,31 +21,35 @@ interface EntryModalProps {
 
 const CONFIG: Record<
   Kind,
-  { title: string; ring: string; button: string }
+  { label: string; ring: string; button: string }
 > = {
   thu: {
-    title: "Nhập phiếu thu",
+    label: "phiếu thu",
     ring: "focus:border-emerald-500 focus:ring-emerald-200",
     button:
       "bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-400",
   },
   chi: {
-    title: "Nhập phiếu chi",
+    label: "phiếu chi",
     ring: "focus:border-brand-accent focus:ring-orange-200",
     button:
       "bg-brand-accent hover:bg-orange-600 focus-visible:ring-orange-400",
   },
 };
 
-/** Modal chứa form thêm phiếu thu/chi. */
+/** Modal chứa form thêm/sửa phiếu thu/chi. */
 export default function EntryModal({
   open,
   kind,
+  mode = "add",
+  initialData = null,
   loading = false,
   onSubmit,
   onClose,
 }: EntryModalProps) {
   const cfg = CONFIG[kind];
+  const isEdit = mode === "edit";
+  const title = isEdit ? `Sửa ${cfg.label}` : `Nhập ${cfg.label}`;
 
   const [content, setContent] = useState("");
   const [amount, setAmount] = useState("");
@@ -50,19 +59,27 @@ export default function EntryModal({
 
   const firstFieldRef = useRef<HTMLInputElement>(null);
 
-  // Reset form mỗi khi mở modal
+  // Reset (hoặc điền sẵn khi sửa) form mỗi khi mở modal
   useEffect(() => {
     if (open) {
-      setContent("");
-      setAmount("");
-      setEntryDate(today());
-      setCategory("");
+      if (isEdit && initialData) {
+        setContent(initialData.content);
+        setAmount(String(initialData.amount));
+        setEntryDate(initialData.entry_date);
+        setCategory(initialData.category);
+      } else {
+        setContent("");
+        setAmount("");
+        setEntryDate(today());
+        setCategory("");
+      }
       setErrors({});
       // Focus vào ô Nội dung
       const t = window.setTimeout(() => firstFieldRef.current?.focus(), 60);
       return () => window.clearTimeout(t);
     }
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isEdit, initialData]);
 
   useEffect(() => {
     if (!open) return;
@@ -114,7 +131,7 @@ export default function EntryModal({
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={cfg.title}
+      aria-label={title}
     >
       <div
         className="absolute inset-0 bg-brand-primary/40 backdrop-blur-sm animate-fade-in"
@@ -123,7 +140,7 @@ export default function EntryModal({
       <div className="relative w-full max-w-lg rounded-xl2 bg-white shadow-card animate-pop-in">
         {/* Header modal */}
         <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4">
-          <h3 className="text-lg font-bold text-brand-primary">{cfg.title}</h3>
+          <h3 className="text-lg font-bold text-brand-primary">{title}</h3>
           <button
             type="button"
             onClick={onClose}
@@ -249,7 +266,7 @@ export default function EntryModal({
               {loading && (
                 <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
               )}
-              {loading ? "Đang lưu..." : "Lưu"}
+              {loading ? "Đang lưu..." : isEdit ? "Cập nhật" : "Lưu"}
             </button>
           </div>
         </form>

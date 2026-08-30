@@ -1,17 +1,22 @@
 /**
  * lib/store.ts — Lớp truy cập dữ liệu DUY NHẤT của ứng dụng.
  *
- * BƯỚC 3: phiếu thu/phiếu chi (receipts/expenses) đọc/ghi qua Supabase
- * (xem lib/supabaseClient.ts + supabase/schema.sql). Tồn đầu kỳ và Cài đặt
- * báo cáo vẫn dùng localStorage — schema Bước 3 chỉ định nghĩa 2 bảng
- * receipts/expenses nên 2 nhóm cài đặt đơn-giá-trị này chưa cần database.
+ * BƯỚC 3: phiếu thu/phiếu chi (receipts/expenses) đọc/ghi qua Supabase.
+ * BƯỚC 5: Tồn đầu kỳ chuyển từ localStorage sang bảng Supabase `settings`
+ * (key/value) — để cũng được bảo vệ bằng RLS (chỉ authenticated được ghi).
+ * Cài đặt báo cáo (người lập bảng, hội trưởng...) vẫn ở localStorage —
+ * không phải dữ liệu dùng chung nhiều thiết bị, chỉ khoá nút Lưu ở UI khi
+ * chưa đăng nhập (xem components/ReportSettingsPanel.tsx).
  *
  * Toàn bộ giao diện (components) CHỈ được gọi các hàm export ở đây,
  * KHÔNG đụng trực tiếp localStorage/Supabase — nhờ vậy nguồn dữ liệu có
- * thể đổi mà không phải sửa UI.
+ * thể đổi mà không phải sửa UI. Đăng nhập/đăng xuất đi qua lib/auth.ts
+ * (tách riêng, không lẫn với lớp dữ liệu này).
  *
  * Tất cả hàm đều bất đồng bộ (async) — trả về Promise — giữ nguyên chữ ký
- * hàm so với Bước 1/2.
+ * hàm so với Bước 1/2 (trừ 2 hàm mới updateReceipt/updateExpense của
+ * Bước 5, và getOpeningBalance/setOpeningBalance đổi nguồn lưu trữ nhưng
+ * giữ nguyên chữ ký).
  */
 
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
@@ -61,8 +66,8 @@ type TableName = "receipts" | "expenses";
 // Hằng số & tiện ích nội bộ (KHÔNG export ra ngoài)
 // ------------------------------------------------------------------
 
-const KEY_OPENING = "qt_opening_v1";
-const KEY_REPORT_SETTINGS = "qt_report_settings_v1";
+const KEY_REPORT_SETTINGS = "qt_report_settings_v1"; // localStorage — xem ghi chú đầu file
+const SETTINGS_KEY_OPENING = "opening_balance"; // key trong bảng Supabase `settings`
 
 const DEFAULT_REPORT_SETTINGS: ReportSettings = {
   nguoiLapBang: "",
@@ -103,23 +108,33 @@ function ensureConfigured(): boolean {
   return false;
 }
 
-/** Đọc một số nguyên (đồng) từ localStorage; mặc định 0. */
-function readNumber(key: string): number {
-  if (typeof window === "undefined") return 0;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (raw === null || raw === "") return 0;
-    const n = Math.round(Number(raw));
-    return Number.isFinite(n) ? n : 0;
-  } catch {
-    return 0;
-  }
+/**
+ * true nếu lỗi bắt được là do Postgres Row Level Security từ chối thao
+ * tác (ghi khi chưa đăng nhập) — để hiện thông điệp đúng nguyên nhân thay
+ * vì thông điệp "lỗi mạng" chung chung.
+ */
+function isRlsDenied(err: unknown): boolean {
+  const raw = String(
+    err && typeof err === "object" && "message" in err
+      ? (err as { message: unknown }).message
+      : err,
+  ).toLowerCase();
+  return (
+    raw.includes("row-level security") ||
+    raw.includes("permission denied") ||
+    raw.includes("new row violates")
+  );
 }
 
-/** Ghi một số nguyên (đồng) xuống localStorage. */
-function writeNumber(key: string, value: number): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(key, String(Math.round(value)));
+/**
+ * Ghép thông điệp lỗi cho các thao tác ghi: nếu bị RLS từ chối (chưa đăng
+ * nhập), hiện đúng nguyên nhân; ngược lại hiện thông điệp lỗi mạng chung
+ * kèm chi tiết kỹ thuật.
+ */
+function writeErrorMessage(err: unknown, fallback: string): string {
+  return isRlsDenied(err)
+    ? "Bạn cần đăng nhập để thực hiện thao tác này."
+    : `${fallback} (${errorMessage(err)})`;
 }
 
 /** Chuẩn hoá & kiểm tra dữ liệu đầu vào; ném lỗi nếu không hợp lệ. */
@@ -221,7 +236,42 @@ async function addToTable(table: TableName, data: EntryInput, friendlyName: stri
     emitChange();
     return rowToEntry(row as SupabaseEntryRow);
   } catch (err) {
-    const message = `Không thể lưu ${friendlyName}. Vui lòng kiểm tra kết nối mạng rồi thử lại. (${errorMessage(err)})`;
+    const message = writeErrorMessage(err, `Không thể lưu ${friendlyName}. Vui lòng thử lại.`);
+    reportError(message);
+    throw new Error(message);
+  }
+}
+
+/** Cập nhật 1 phiếu theo id trong bảng Supabase tương ứng, trả về phiếu sau khi sửa. */
+async function updateInTable(
+  table: TableName,
+  id: string,
+  data: EntryInput,
+  friendlyName: string,
+): Promise<Entry> {
+  const clean = normalizeInput(data);
+
+  if (!ensureConfigured()) throw new Error(MISSING_CONFIG_MESSAGE);
+
+  try {
+    const { data: row, error } = await supabase
+      .from(table)
+      .update({
+        content: clean.content,
+        amount: clean.amount,
+        entry_date: clean.entry_date,
+        category: clean.category,
+      })
+      .eq("id", id)
+      .select()
+      .single();
+
+    if (error || !row) throw error ?? new Error(`Không thể cập nhật ${friendlyName}.`);
+
+    emitChange();
+    return rowToEntry(row as SupabaseEntryRow);
+  } catch (err) {
+    const message = writeErrorMessage(err, `Không thể cập nhật ${friendlyName}. Vui lòng thử lại.`);
     reportError(message);
     throw new Error(message);
   }
@@ -235,7 +285,7 @@ async function deleteFromTable(table: TableName, id: string, friendlyName: strin
     if (error) throw error;
     emitChange();
   } catch (err) {
-    const message = `Không thể xoá ${friendlyName}. Vui lòng kiểm tra kết nối mạng rồi thử lại. (${errorMessage(err)})`;
+    const message = writeErrorMessage(err, `Không thể xoá ${friendlyName}. Vui lòng thử lại.`);
     reportError(message);
     throw new Error(message);
   }
@@ -251,7 +301,7 @@ async function resetTable(table: TableName, friendlyLabel: string): Promise<void
     if (error) throw error;
     emitChange();
   } catch (err) {
-    const message = `Không thể xoá dữ liệu ${friendlyLabel}. Vui lòng kiểm tra kết nối mạng rồi thử lại. (${errorMessage(err)})`;
+    const message = writeErrorMessage(err, `Không thể xoá dữ liệu ${friendlyLabel}. Vui lòng thử lại.`);
     reportError(message);
     throw new Error(message);
   }
@@ -281,6 +331,16 @@ export async function addExpense(data: EntryInput): Promise<Entry> {
   return addToTable("expenses", data, "phiếu chi");
 }
 
+/** Sửa một phiếu thu theo id, trả về phiếu sau khi sửa. */
+export async function updateReceipt(id: string, data: EntryInput): Promise<Entry> {
+  return updateInTable("receipts", id, data, "phiếu thu");
+}
+
+/** Sửa một phiếu chi theo id, trả về phiếu sau khi sửa. */
+export async function updateExpense(id: string, data: EntryInput): Promise<Entry> {
+  return updateInTable("expenses", id, data, "phiếu chi");
+}
+
 /** Xoá một phiếu thu theo id. */
 export async function deleteReceipt(id: string): Promise<void> {
   return deleteFromTable("receipts", id, "phiếu thu");
@@ -301,19 +361,47 @@ export async function resetExpenses(): Promise<void> {
   return resetTable("expenses", "chi");
 }
 
-/** Lấy tồn đầu kỳ (số dư mang sang). Vẫn lưu ở localStorage — xem ghi chú đầu file. */
+/** Lấy tồn đầu kỳ (số dư mang sang) từ bảng Supabase `settings`. */
 export async function getOpeningBalance(): Promise<number> {
-  return readNumber(KEY_OPENING);
+  if (!ensureConfigured()) return 0;
+  try {
+    const { data, error } = await supabase
+      .from("settings")
+      .select("value")
+      .eq("key", SETTINGS_KEY_OPENING)
+      .maybeSingle();
+
+    if (error) throw error;
+    const n = Math.round(Number(data?.value));
+    return Number.isFinite(n) ? n : 0;
+  } catch (err) {
+    reportError(
+      `Không thể tải tồn đầu kỳ. Vui lòng kiểm tra kết nối mạng hoặc cấu hình Supabase. (${errorMessage(err)})`,
+    );
+    return 0;
+  }
 }
 
-/** Đặt tồn đầu kỳ (số nguyên, đồng; có thể là 0). */
+/** Đặt tồn đầu kỳ (số nguyên, đồng; có thể là 0). Chỉ authenticated được ghi (RLS). */
 export async function setOpeningBalance(amount: number): Promise<void> {
   const value = Math.round(Number(amount));
   if (!Number.isFinite(value)) {
     throw new Error("Tồn đầu kỳ phải là một số hợp lệ.");
   }
-  writeNumber(KEY_OPENING, value);
-  emitChange();
+
+  if (!ensureConfigured()) throw new Error(MISSING_CONFIG_MESSAGE);
+
+  try {
+    const { error } = await supabase
+      .from("settings")
+      .upsert({ key: SETTINGS_KEY_OPENING, value: String(value) });
+    if (error) throw error;
+    emitChange();
+  } catch (err) {
+    const message = writeErrorMessage(err, "Không thể lưu tồn đầu kỳ. Vui lòng thử lại.");
+    reportError(message);
+    throw new Error(message);
+  }
 }
 
 /** Lấy cài đặt báo cáo (khối chữ ký, tiêu đề kỳ...). Vẫn lưu ở localStorage. */
@@ -349,30 +437,35 @@ export async function setReportSettings(data: ReportSettings): Promise<void> {
 /**
  * Tổng thu, tổng chi và tồn quỹ.
  * Tồn quỹ = tồn đầu kỳ + tổng thu − tổng chi.
- * Tổng thu/chi tính từ Supabase; tồn đầu kỳ đọc từ localStorage.
+ * Cả 3 số liệu đều đọc từ Supabase (receipts/expenses/settings), gộp
+ * chung 1 lượt gọi song song.
  */
 export async function getTotals(): Promise<Totals> {
-  const tonDauKy = readNumber(KEY_OPENING);
-
   const sum = (rows: { amount: number | string }[] | null) =>
     (rows ?? []).reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
 
+  let tonDauKy = 0;
   let tongThu = 0;
   let tongChi = 0;
 
   if (ensureConfigured()) {
     try {
-      const [receiptsRes, expensesRes] = await Promise.all([
+      const [openingRes, receiptsRes, expensesRes] = await Promise.all([
+        supabase.from("settings").select("value").eq("key", SETTINGS_KEY_OPENING).maybeSingle(),
         supabase.from("receipts").select("amount"),
         supabase.from("expenses").select("amount"),
       ]);
+      if (openingRes.error) throw openingRes.error;
       if (receiptsRes.error) throw receiptsRes.error;
       if (expensesRes.error) throw expensesRes.error;
+
+      const n = Math.round(Number(openingRes.data?.value));
+      tonDauKy = Number.isFinite(n) ? n : 0;
       tongThu = sum(receiptsRes.data);
       tongChi = sum(expensesRes.data);
     } catch (err) {
       reportError(
-        `Không thể tải tổng thu/chi. Vui lòng kiểm tra kết nối mạng hoặc cấu hình Supabase. (${errorMessage(err)})`,
+        `Không thể tải tổng thu/chi/tồn đầu kỳ. Vui lòng kiểm tra kết nối mạng hoặc cấu hình Supabase. (${errorMessage(err)})`,
       );
     }
   }

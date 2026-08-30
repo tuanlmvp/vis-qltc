@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ReportSettings } from "@/lib/store";
+import { useAuth } from "./AuthProvider";
 
 interface ReportSettingsPanelProps {
   settings: ReportSettings;
@@ -13,6 +14,7 @@ export default function ReportSettingsPanel({
   settings,
   onSave,
 }: ReportSettingsPanelProps) {
+  const { isLoggedIn } = useAuth();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<ReportSettings>(settings);
   const [saving, setSaving] = useState(false);
@@ -39,7 +41,7 @@ export default function ReportSettingsPanel({
   }
 
   const inputCls =
-    "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-brand-ink outline-none transition focus:border-brand-purple focus:ring-4 focus:ring-brand-purple/15";
+    "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-brand-ink outline-none transition focus:border-brand-purple focus:ring-4 focus:ring-brand-purple/15 disabled:bg-gray-50 disabled:text-gray-400";
   const labelCls = "mb-1 block text-xs font-semibold text-gray-600";
 
   return (
@@ -81,6 +83,7 @@ export default function ReportSettingsPanel({
                 type="text"
                 value={form.nguoiLapBang}
                 onChange={(e) => update("nguoiLapBang", e.target.value)}
+                disabled={!isLoggedIn}
                 placeholder="Ví dụ: Nguyễn Thị A"
                 className={inputCls}
               />
@@ -91,6 +94,7 @@ export default function ReportSettingsPanel({
                 type="text"
                 value={form.hoiTruong}
                 onChange={(e) => update("hoiTruong", e.target.value)}
+                disabled={!isLoggedIn}
                 placeholder="Ví dụ: Nguyễn Văn B"
                 className={inputCls}
               />
@@ -101,6 +105,7 @@ export default function ReportSettingsPanel({
                 type="text"
                 value={form.diaDiem}
                 onChange={(e) => update("diaDiem", e.target.value)}
+                disabled={!isLoggedIn}
                 placeholder="Hà Nội"
                 className={inputCls}
               />
@@ -111,6 +116,7 @@ export default function ReportSettingsPanel({
                 type="date"
                 value={form.ngayKy}
                 onChange={(e) => update("ngayKy", e.target.value)}
+                disabled={!isLoggedIn}
                 className={inputCls}
               />
             </div>
@@ -120,6 +126,7 @@ export default function ReportSettingsPanel({
                 type="text"
                 value={form.kyBaoCao}
                 onChange={(e) => update("kyBaoCao", e.target.value)}
+                disabled={!isLoggedIn}
                 placeholder='Ví dụ: "HỌC KỲ 1 NĂM HỌC 2024-2025"'
                 className={inputCls}
               />
@@ -127,6 +134,11 @@ export default function ReportSettingsPanel({
           </div>
 
           <div className="mt-4 flex items-center justify-end gap-3">
+            {!isLoggedIn && (
+              <span className="text-xs italic text-gray-400">
+                Đăng nhập để chỉnh sửa
+              </span>
+            )}
             {savedTick && (
               <span className="text-xs font-semibold text-emerald-600">
                 Đã lưu
@@ -135,7 +147,7 @@ export default function ReportSettingsPanel({
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || !isLoggedIn}
               className="inline-flex items-center gap-2 rounded-lg bg-brand-primary px-5 py-2 text-sm font-semibold text-white shadow-soft transition hover:bg-brand-purpleDeep disabled:cursor-not-allowed disabled:opacity-60"
             >
               {saving && (
