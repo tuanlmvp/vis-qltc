@@ -6,6 +6,7 @@ Phiếu thu/phiếu chi lưu trên **Supabase**; Tồn đầu kỳ và Cài đ�
 - **Bước 1**: giao diện + toàn bộ thao tác thu/chi (tìm kiếm, phân trang, tồn đầu kỳ).
 - **Bước 2**: trang báo cáo, in/lưu PDF, xuất Excel đúng mẫu.
 - **Bước 3**: chuyển lưu trữ phiếu thu/chi sang Supabase.
+- **Bước 4**: dọn dẹp & deploy lên Vercel.
 
 ## Công nghệ
 
@@ -119,14 +120,23 @@ Mỗi phiếu gồm: `id` (uuid), `content`, `amount` (số nguyên, đồng), `
 > `receipts`/`expenses` nên 2 nhóm cài đặt đơn-giá-trị này chưa cần database; có thể
 > chuyển tiếp lên Supabase ở một bước sau nếu cần đồng bộ đa thiết bị đầy đủ.
 
-### Xử lý lỗi mạng
+### Xử lý lỗi mạng & thiếu cấu hình
 
-Nếu gọi Supabase thất bại (mất mạng, sai `.env.local`, chưa chạy `schema.sql`...),
-`lib/store.ts` bắt lỗi và phát sự kiện `qt-store-error` — `components/ToastHost.tsx`
-(mount ở `app/layout.tsx`) hiển thị thông báo thân thiện ở góc trên màn hình, tự ẩn
-sau vài giây. Các hàm đọc (`list*`, `getTotals`) trả về danh sách/tổng rỗng thay vì
-làm vỡ trang; các hàm ghi (`add*`, `delete*`, `reset*`) vẫn ném lỗi để form/nút bấm
-giữ nguyên trạng thái (không đóng modal, không xoá dữ liệu) cho người dùng thử lại.
+- **Thiếu biến môi trường** (`NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`):
+  `lib/supabaseClient.ts` không throw (dùng URL giả làm placeholder để `createClient()`
+  không sập khi build/SSR), và `lib/store.ts` kiểm tra `isSupabaseConfigured` **trước**
+  khi gọi Supabase — nếu thiếu, báo lỗi thân thiện ngay lập tức (không tốn thời gian
+  chờ request tới domain giả thất bại) mà không hề gọi mạng.
+- **Lỗi mạng khi gọi Supabase** (mất mạng, sai URL/key, chưa chạy `schema.sql`...):
+  bọc `try/catch` quanh mọi lời gọi (kể cả khi bản thân `fetch` reject, không chỉ khi
+  Supabase trả về field `error`).
+
+Cả 2 trường hợp đều phát sự kiện `qt-store-error` — `components/ToastHost.tsx` (mount
+**trước** `{children}` trong `app/layout.tsx` để không bỏ lỡ lỗi phát ngay từ lần
+render đầu) hiển thị thông báo ở góc trên màn hình, tự ẩn sau vài giây. Các hàm đọc
+(`list*`, `getTotals`) trả về danh sách/tổng rỗng thay vì làm vỡ trang; các hàm ghi
+(`add*`, `delete*`, `reset*`) vẫn ném lỗi để form/nút bấm giữ nguyên trạng thái (không
+đóng modal, không xoá dữ liệu) cho người dùng thử lại.
 
 ## Trang báo cáo (`/bao-cao`)
 
@@ -159,6 +169,59 @@ trong localStorage).
 9. Bấm **Kết xuất Excel** → mở file `.xlsx` bằng Excel: đúng bố cục, có khung, số/ngày định dạng đúng, tổng khớp.
 10. Tắt mạng (hoặc điền sai `.env.local`) → thử thêm phiếu ⇒ hiện toast báo lỗi thân thiện, app không bị vỡ trắng trang.
 
-## Chưa làm
+## Deploy lên Vercel
 
-- Deploy Vercel (Bước 4)
+### 1. Đẩy code lên GitHub
+
+Repo Git đã được khởi tạo sẵn (xem lệnh cụ thể được in ra khi chạy Bước 4).
+Tóm tắt các bước:
+
+1. Tạo một repo **trống** trên GitHub (không tick "Add README" / .gitignore /
+   license để tránh xung đột) — qua [github.com/new](https://github.com/new)
+   hoặc lệnh `gh repo create`.
+2. Thêm remote và đẩy code lên:
+
+   ```bash
+   git remote add origin https://github.com/<tai-khoan>/<ten-repo>.git
+   git push -u origin main
+   ```
+
+### 2. Import vào Vercel
+
+1. Đăng nhập [vercel.com](https://vercel.com) → **Add New → Project**.
+2. Chọn **Import Git Repository** → chọn đúng repo GitHub vừa đẩy. Vercel tự
+   nhận diện đây là dự án **Next.js** (không cần chỉnh Build Command / Output
+   Directory).
+3. Ở mục **Environment Variables**, khai báo đúng 2 biến (copy giá trị thật từ
+   Supabase Dashboard → Project Settings → API):
+
+   | Name | Value | Environments |
+   |------|-------|---------------|
+   | `NEXT_PUBLIC_SUPABASE_URL` | Project URL từ Supabase | Production, Preview (và Development nếu muốn) |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon public key từ Supabase | Production, Preview |
+
+   > Đây là 2 biến **duy nhất** ứng dụng cần. Cả hai đều có tiền tố
+   > `NEXT_PUBLIC_` nên được nhúng vào bundle JS phía trình duyệt — không đặt
+   > thông tin bí mật/nhạy cảm khác vào biến `NEXT_PUBLIC_*`.
+
+4. Bấm **Deploy**. Sau khi build xong, Vercel cấp một URL dạng
+   `https://<ten-repo>.vercel.app`.
+
+### 3. Cập nhật sau này
+
+Mỗi lần `git push` lên nhánh `main`, Vercel tự động build & deploy lại
+(Production). Push lên nhánh khác hoặc mở Pull Request sẽ tạo **Preview
+Deployment** riêng với URL tạm — dùng để kiểm tra trước khi merge.
+
+## Checklist tự kiểm tra sau khi deploy
+
+- [ ] Trang chủ (`/`) tải được, không lỗi console, không có toast báo "chưa cấu hình Supabase".
+- [ ] Thêm được 1 phiếu thu / phiếu chi, tổng cập nhật đúng ngay trên trang.
+- [ ] Dữ liệu vừa thêm xuất hiện trong Supabase Dashboard → Table Editor (bảng `receipts`/`expenses`).
+- [ ] Tải lại trang / mở bằng trình duyệt hoặc thiết bị khác → dữ liệu vẫn còn (xác nhận không phụ thuộc localStorage của máy).
+- [ ] Xoá 1 phiếu và bấm "Reset dữ liệu" hoạt động đúng, có hộp thoại xác nhận.
+- [ ] Trang `/bao-cao` hiển thị đúng, lọc theo ngày hoạt động.
+- [ ] Nút **In / Lưu PDF** mở đúng hộp thoại in của trình duyệt, bố cục sạch (không lẫn nav/nút bấm).
+- [ ] Nút **Kết xuất Excel** tải về file `.xlsx` mở được, đúng định dạng.
+- [ ] Environment Variables trên Vercel đã khai báo cho **Production** (và Preview nếu cần) — kiểm tra ở Vercel Dashboard → Project → Settings → Environment Variables.
+- [ ] File `.env.local` **không** xuất hiện trong repo GitHub (kiểm tra trực tiếp trên GitHub, hoặc chạy `git ls-files | grep env.local` ở máy local — không được ra kết quả nào ngoài `.env.example`).
